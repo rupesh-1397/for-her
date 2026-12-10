@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>And somehow it turned interesting..</title>
+<meta name="description" content="A portrait made only of numbers." />
+<style>
+  :root { --ink: #eafbe7; --accent: #b6ff3b; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #000; color: var(--ink);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overscroll-behavior: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .head {
+    position: fixed; left: 0; right: 0; top: max(18px, env(safe-area-inset-top));
+    text-align: center; pointer-events: none; z-index: 3; padding: 0 16px;
+    text-shadow: 0 2px 24px rgba(0,0,0,.95), 0 0 2px rgba(0,0,0,.9);
+  }
+  .head h1 {
+    margin: 0; font-size: clamp(22px, 6vw, 44px); letter-spacing: -.02em;
+    font-weight: 800; line-height: 1.1;
+  }
+  .head p {
+    margin: 6px 0 0; font-size: clamp(11px, 2.6vw, 16px); letter-spacing: .06em;
+    text-transform: lowercase; color: var(--accent); font-weight: 700;
+  }
+  .bar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: max(14px, env(safe-area-inset-bottom)); z-index: 4;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    padding: 10px 16px; border-radius: 999px;
+    background: rgba(16,16,16,.72); backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,.12);
+    font-size: 12px; color: #cfd6cf; max-width: calc(100vw - 24px); flex-wrap: wrap;
+  }
+  .bar label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  input[type=range] { width: 110px; accent-color: var(--accent); }
+  .bar button {
+    appearance: none; border: 1px solid rgba(255,255,255,.16);
+    background: rgba(255,255,255,.06); color: var(--ink);
+    padding: 7px 12px; border-radius: 999px; font: inherit; cursor: pointer;
+    white-space: nowrap;
+  }
+  .bar button:hover { background: rgba(255,255,255,.14); }
+  .hint {
+    position: fixed; left: 0; right: 0; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+    text-align: center; font-size: 12px; color: #9aa39a; z-index: 3; pointer-events: none;
+    opacity: 0; transition: opacity 1s ease;
+  }
+  .hint.show { opacity: 1; }
+  #loader {
+    position: fixed; inset: 0; display: grid; place-items: center; z-index: 9;
+    background: #000; color: #7d857d; font-size: 13px; letter-spacing: .12em;
+    transition: opacity .6s ease;
+  }
+  #loader.gone { opacity: 0; pointer-events: none; }
+  @media (max-width: 520px) {
+    .bar { gap: 9px; padding: 8px 12px; font-size: 11px; }
+    input[type=range] { width: 78px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+
+<header class="head">
+  <h1>And somehow</h1>
+  <p>it turned interesting..</p>
+</header>
+
+<div class="hint" id="hint">every single number in this picture is you.</div>
+
+<div class="bar">
+  <label>detail <input id="detail" type="range" min="4" max="22" step="1" value="11"></label>
+  <button id="swap">change photo</button>
+  <button id="save">save picture</button>
+  <input id="file" type="file" accept="image/*" hidden>
+</div>
+
+<div id="loader">loading numbers…</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+const detail = document.getElementById('detail');
+const hint = document.getElementById('hint');
+const loader = document.getElementById('loader');
+
+let img = null;
+let cell = 15;
+let cols = 0, rows = 0;
+let grid = null;
+let raf = 0;
+
+const DIGITS = ['1', '0', '2', '4', '7', '5', '3', '9', '8', '6'];
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(innerWidth * dpr);
+  canvas.height = Math.floor(innerHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function sample() {
+  if (!img) return;
+  const w = innerWidth, h = innerHeight;
+  const aspect = img.width / img.height;
+  let dw = w * 0.94, dh = dw / aspect;
+  if (dh > h * 0.80) { dh = h * 0.80; dw = dh * aspect; }
+
+  cols = Math.max(1, Math.ceil(w / cell));
+  rows = Math.max(1, Math.ceil(h / cell));
+
+  const off = document.createElement('canvas');
+  off.width = cols; off.height = rows;
+  const octx = off.getContext('2d', { willReadFrequently: true });
+  octx.fillStyle = '#000';
+  octx.fillRect(0, 0, cols, rows);
+  const sw = (dw / w) * cols, sh = (dh / h) * rows;
+  octx.imageSmoothingEnabled = true;
+  octx.drawImage(img, (cols - sw) / 2, (rows - sh) / 2, sw, sh);
+  grid = octx.getImageData(0, 0, cols, rows).data;
+}
+
+function draw() {
+  raf = 0;
+  resizeCanvas();
+  sample();
+
+  const w = innerWidth, h = innerHeight;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, w, h);
+  if (!grid) return;
+
+  const size = cell * 0.98;
+  ctx.font = '600 ' + size.toFixed(1) + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = (y * cols + x) * 4;
+      const r = grid[i], g = grid[i + 1], b = grid[i + 2];
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      if (lum < 0.055) continue;
+      const boost = 1.35;
+      const cr = Math.min(255, r * boost) | 0;
+      const cg = Math.min(255, g * boost) | 0;
+      const cb = Math.min(255, b * boost) | 0;
+      ctx.fillStyle = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+      ctx.fillText(DIGITS[Math.min(DIGITS.length - 1, Math.floor(lum * DIGITS.length))],
+                   x * cell + cell / 2, y * cell + cell / 2);
+    }
+  }
+}
+
+function schedule() { if (!raf) raf = requestAnimationFrame(draw); }
+
+function load(src) {
+  const image = new Image();
+  image.onload = function () {
+    img = image;
+    loader.classList.add('gone');
+    schedule();
+    hint.classList.add('show');
+    setTimeout(function () { hint.classList.remove('show'); }, 5400);
+  };
+  image.onerror = function () { loader.textContent = 'photo not found - use change photo'; };
+  image.src = src;
+}
+
+detail.addEventListener('input', function () {
+  cell = 26 - Number(detail.value) + 2;
+  schedule();
+});
+
+document.getElementById('swap').addEventListener('click', function () {
+  document.getElementById('file').click();
+});
+document.getElementById('file').addEventListener('change', function (e) {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = function () { load(reader.result); };
+  reader.readAsDataURL(f);
+});
+
+document.getElementById('save').addEventListener('click', function () {
+  const a = document.createElement('a');
+  a.download = 'numbers-portrait.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+});
+
+let t = 0;
+addEventListener('resize', function () {
+  clearTimeout(t);
+  t = setTimeout(schedule, 160);
+});
+
+load('photo.jpg');
+</script>
+</body>
+</html>
